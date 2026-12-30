@@ -1,0 +1,426 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---- Shared hardened primitives ----
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerified() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        request.auth.token.email == 'purimitlasindhu8@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidDate(d) {
+      return d is string && d.size() == 10 && d.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    function isValidTime(t) {
+      return t is string && t.size() == 5 && t.matches('^\\d{2}:\\d{2}$');
+    }
+
+    function isValidHexColor(c) {
+      return c is string && c.size() == 7 && c.matches('^#[0-9A-Fa-f]{6}$');
+    }
+
+    // ---- Entity Validation Blueprints ----
+    function isValidBusRoute(data, expectedOwnerId) {
+      return data.ownerId is string
+        && isValidId(data.ownerId)
+        && data.ownerId == expectedOwnerId
+        && data.isPublic is bool
+        && data.code is string && data.code.size() >= 1 && data.code.size() <= 16
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 80
+        && isValidHexColor(data.color)
+        && data.isBackup is bool
+        && data.direction is string && data.direction.size() >= 1 && data.direction.size() <= 80
+        && data.operatingDays is list
+        && data.operatingDays.size() >= 1 && data.operatingDays.size() <= 7
+        && data.operatingDays[0] is int
+        && data.stops is list
+        && data.stops.size() >= 2 && data.stops.size() <= 20
+        && data.stops[0] is map
+        && data.stops[0].keys().hasAll(['name', 'offsetMinutes'])
+        && data.stops[0].keys().hasOnly(['name', 'offsetMinutes'])
+        && data.stops[0].name is string && data.stops[0].name.size() >= 1 && data.stops[0].name.size() <= 80
+        && data.stops[0].offsetMinutes is number && data.stops[0].offsetMinutes >= 0 && data.stops[0].offsetMinutes <= 600
+        && data.departures is list
+        && data.departures.size() >= 1 && data.departures.size() <= 40
+        && isValidTime(data.departures[0])
+        && data.notes is string && data.notes.size() <= 240
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidHolidayException(data, expectedOwnerId) {
+      return data.ownerId is string
+        && isValidId(data.ownerId)
+        && data.ownerId == expectedOwnerId
+        && data.isPublic is bool
+        && isValidDate(data.date)
+        && data.holidayName is string && data.holidayName.size() >= 2 && data.holidayName.size() <= 80
+        && data.routeId is string && isValidId(data.routeId)
+        && data.exceptionType in ['suspended', 'delayed', 'reduced', 'special_only']
+        && data.delayMinutes is number && data.delayMinutes >= 0 && data.delayMinutes <= 240
+        && data.reason is string && data.reason.size() >= 1 && data.reason.size() <= 240
+        && data.backupRouteId is string && data.backupRouteId.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLiveRouteStatus(data, expectedOwnerId) {
+      return data.ownerId is string
+        && isValidId(data.ownerId)
+        && data.ownerId == expectedOwnerId
+        && data.isPublic is bool
+        && data.routeId is string && isValidId(data.routeId)
+        && data.status in ['on_time', 'delayed', 'cancelled']
+        && data.delayMinutes is number && data.delayMinutes >= 0 && data.delayMinutes <= 240
+        && data.cancelledDeparture is string && (data.cancelledDeparture.size() == 0 || isValidTime(data.cancelledDeparture))
+        && data.reason is string && data.reason.size() <= 240
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidServiceAlert(data, expectedOwnerId) {
+      return data.ownerId is string
+        && isValidId(data.ownerId)
+        && data.ownerId == expectedOwnerId
+        && data.isPublic is bool
+        && data.routeId is string && isValidId(data.routeId)
+        && data.severity in ['info', 'warning', 'critical']
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 80
+        && data.message is string && data.message.size() >= 2 && data.message.size() <= 320
+        && isValidDate(data.effectiveDate)
+        && data.active is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSavedTrip(data, expectedUserId) {
+      return data.userId is string
+        && isValidId(data.userId)
+        && data.userId == expectedUserId
+        && data.label is string && data.label.size() >= 2 && data.label.size() <= 80
+        && data.origin is string && data.origin.size() >= 2 && data.origin.size() <= 80
+        && data.destination is string && data.destination.size() >= 2 && data.destination.size() <= 80
+        && isValidTime(data.preferredTime)
+        && data.notifyOnDelay is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBooking(data, expectedUserId) {
+      return data.userId is string
+        && isValidId(data.userId)
+        && data.userId == expectedUserId
+        && data.pnr is string && data.pnr.size() >= 4 && data.pnr.size() <= 24
+        && data.passengerName is string && data.passengerName.size() >= 2 && data.passengerName.size() <= 80
+        && data.origin is string && data.origin.size() >= 2 && data.origin.size() <= 80
+        && data.destination is string && data.destination.size() >= 2 && data.destination.size() <= 80
+        && isValidDate(data.travelDate)
+        && isValidTime(data.departureTime)
+        && data.busNames is string && data.busNames.size() >= 2 && data.busNames.size() <= 160
+        && data.seats is list && data.seats.size() >= 1 && data.seats.size() <= 6
+        && data.seats[0] is string
+        && data.totalFareInr is number && data.totalFareInr >= 10 && data.totalFareInr <= 50000
+        && data.status in ['confirmed', 'cancelled']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserProfile(data, expectedUserId) {
+      return data.userId is string
+        && isValidId(data.userId)
+        && data.userId == expectedUserId
+        && data.email is string && data.email.size() <= 160
+        && data.displayName is string && data.displayName.size() <= 80
+        && data.notificationsEnabled is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // ---- Admins collection (read-only lookup for verified owners) ----
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && isOwner(adminId);
+      allow list, create, update, delete: if false;
+    }
+
+    // ---- Public Transit Network (writable only by verified admin) ----
+    match /routes/{routeId} {
+      allow get: if isValidId(routeId) && existing().isPublic == true;
+      allow list: if existing().isPublic == true;
+      allow create: if isAdmin()
+        && isValidId(routeId)
+        && isValidBusRoute(incoming(), request.auth.uid)
+        && incoming().isPublic == true
+        && incoming().keys().hasAll(['ownerId', 'isPublic', 'code', 'name', 'color', 'isBackup', 'direction', 'operatingDays', 'stops', 'departures', 'notes', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['ownerId', 'isPublic', 'code', 'name', 'color', 'isBackup', 'direction', 'operatingDays', 'stops', 'departures', 'notes', 'createdAt', 'updatedAt'])
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(routeId)
+        && isValidBusRoute(incoming(), existing().ownerId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['code', 'name', 'color', 'isBackup', 'direction', 'operatingDays', 'stops', 'departures', 'notes', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(routeId);
+    }
+
+    match /holidayExceptions/{exceptionId} {
+      allow get: if isValidId(exceptionId) && existing().isPublic == true;
+      allow list: if existing().isPublic == true;
+      allow create: if isAdmin()
+        && isValidId(exceptionId)
+        && isValidHolidayException(incoming(), request.auth.uid)
+        && incoming().isPublic == true
+        && incoming().keys().hasAll(['ownerId', 'isPublic', 'date', 'holidayName', 'routeId', 'exceptionType', 'delayMinutes', 'reason', 'backupRouteId', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['ownerId', 'isPublic', 'date', 'holidayName', 'routeId', 'exceptionType', 'delayMinutes', 'reason', 'backupRouteId', 'createdAt', 'updatedAt'])
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(exceptionId)
+        && isValidHolidayException(incoming(), existing().ownerId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['date', 'holidayName', 'routeId', 'exceptionType', 'delayMinutes', 'reason', 'backupRouteId', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(exceptionId);
+    }
+
+    match /liveStatuses/{routeId} {
+      allow get: if isValidId(routeId) && existing().isPublic == true;
+      allow list: if existing().isPublic == true;
+      allow create: if isAdmin()
+        && isValidId(routeId)
+        && isValidLiveRouteStatus(incoming(), request.auth.uid)
+        && incoming().isPublic == true
+        && incoming().keys().hasAll(['ownerId', 'isPublic', 'routeId', 'status', 'delayMinutes', 'cancelledDeparture', 'reason', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['ownerId', 'isPublic', 'routeId', 'status', 'delayMinutes', 'cancelledDeparture', 'reason', 'createdAt', 'updatedAt'])
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(routeId)
+        && isValidLiveRouteStatus(incoming(), existing().ownerId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'delayMinutes', 'cancelledDeparture', 'reason', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(routeId);
+    }
+
+    match /serviceAlerts/{alertId} {
+      allow get: if isValidId(alertId) && existing().isPublic == true;
+      allow list: if existing().isPublic == true;
+      allow create: if isAdmin()
+        && isValidId(alertId)
+        && isValidServiceAlert(incoming(), request.auth.uid)
+        && incoming().isPublic == true
+        && incoming().keys().hasAll(['ownerId', 'isPublic', 'routeId', 'severity', 'title', 'message', 'effectiveDate', 'active', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['ownerId', 'isPublic', 'routeId', 'severity', 'title', 'message', 'effectiveDate', 'active', 'createdAt', 'updatedAt'])
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(alertId)
+        && isValidServiceAlert(incoming(), existing().ownerId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['severity', 'title', 'message', 'effectiveDate', 'active', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(alertId);
+    }
+
+    // ---- Strictly Isolated Per-User Commuter Workspace ----
+    match /users/{userId}/profile/{docId} {
+      allow get: if isValidId(userId) && isValidId(docId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isOwner(userId)
+        && isValidId(userId)
+        && isValidId(docId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().keys().hasAll(['userId', 'email', 'displayName', 'notificationsEnabled', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['userId', 'email', 'displayName', 'notificationsEnabled', 'createdAt', 'updatedAt'])
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwner(userId)
+        && isValidId(userId)
+        && isValidId(docId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'notificationsEnabled', 'updatedAt']);
+      allow delete: if isOwner(userId) && isValidId(userId) && isValidId(docId);
+    }
+
+    match /users/{userId}/savedTrips/{tripId} {
+      allow get: if isValidId(userId) && isValidId(tripId) && isOwner(userId) && existing().userId == request.auth.uid;
+      allow list: if isOwner(userId) && existing().userId == request.auth.uid;
+      allow create: if isOwner(userId)
+        && isValidId(userId)
+        && isValidId(tripId)
+        && isValidSavedTrip(incoming(), userId)
+        && incoming().keys().hasAll(['userId', 'label', 'origin', 'destination', 'preferredTime', 'notifyOnDelay', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['userId', 'label', 'origin', 'destination', 'preferredTime', 'notifyOnDelay', 'createdAt', 'updatedAt'])
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwner(userId)
+        && isValidId(userId)
+        && isValidId(tripId)
+        && isValidSavedTrip(incoming(), userId)
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['label', 'origin', 'destination', 'preferredTime', 'notifyOnDelay', 'updatedAt']);
+      allow delete: if isOwner(userId) && isValidId(userId) && isValidId(tripId);
+    }
+
+    match /users/{userId}/bookings/{bookingId} {
+      allow get: if isValidId(userId) && isValidId(bookingId) && isOwner(userId) && existing().userId == request.auth.uid;
+      allow list: if isOwner(userId) && existing().userId == request.auth.uid;
+      allow create: if isOwner(userId)
+        && isValidId(userId)
+        && isValidId(bookingId)
+        && isValidBooking(incoming(), userId)
+        && incoming().status == 'confirmed'
+        && incoming().keys().hasAll(['userId', 'pnr', 'passengerName', 'origin', 'destination', 'travelDate', 'departureTime', 'busNames', 'seats', 'totalFareInr', 'status', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['userId', 'pnr', 'passengerName', 'origin', 'destination', 'travelDate', 'departureTime', 'busNames', 'seats', 'totalFareInr', 'status', 'createdAt', 'updatedAt'])
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwner(userId)
+        && isValidId(userId)
+        && isValidId(bookingId)
+        && isValidBooking(incoming(), userId)
+        && existing().status == 'confirmed'
+        && incoming().userId == existing().userId
+        && incoming().pnr == existing().pnr
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+      allow delete: if isOwner(userId) && isValidId(userId) && isValidId(bookingId);
+    }
+
+    match /users/{userId}/routes/{routeId} {
+      allow get: if isValidId(userId) && isValidId(routeId) && isOwner(userId) && existing().ownerId == request.auth.uid;
+      allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+      allow create: if isOwner(userId)
+        && isValidId(userId)
+        && isValidId(routeId)
+        && isValidBusRoute(incoming(), userId)
+        && incoming().isPublic == false
+        && incoming().keys().hasAll(['ownerId', 'isPublic', 'code', 'name', 'color', 'isBackup', 'direction', 'operatingDays', 'stops', 'departures', 'notes', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['ownerId', 'isPublic', 'code', 'name', 'color', 'isBackup', 'direction', 'operatingDays', 'stops', 'departures', 'notes', 'createdAt', 'updatedAt'])
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwner(userId)
+        && isValidId(userId)
+        && isValidId(routeId)
+        && isValidBusRoute(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().isPublic == false
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['code', 'name', 'color', 'isBackup', 'direction', 'operatingDays', 'stops', 'departures', 'notes', 'updatedAt']);
+      allow delete: if isOwner(userId) && isValidId(userId) && isValidId(routeId);
+    }
+
+    match /users/{userId}/holidays/{exceptionId} {
+      allow get: if isValidId(userId) && isValidId(exceptionId) && isOwner(userId) && existing().ownerId == request.auth.uid;
+      allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+      allow create: if isOwner(userId)
+        && isValidId(userId)
+        && isValidId(exceptionId)
+        && isValidHolidayException(incoming(), userId)
+        && incoming().isPublic == false
+        && incoming().keys().hasAll(['ownerId', 'isPublic', 'date', 'holidayName', 'routeId', 'exceptionType', 'delayMinutes', 'reason', 'backupRouteId', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['ownerId', 'isPublic', 'date', 'holidayName', 'routeId', 'exceptionType', 'delayMinutes', 'reason', 'backupRouteId', 'createdAt', 'updatedAt'])
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwner(userId)
+        && isValidId(userId)
+        && isValidHolidayException(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().isPublic == false
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['date', 'holidayName', 'routeId', 'exceptionType', 'delayMinutes', 'reason', 'backupRouteId', 'updatedAt']);
+      allow delete: if isOwner(userId) && isValidId(userId) && isValidId(exceptionId);
+    }
+
+    match /users/{userId}/liveStatuses/{routeId} {
+      allow get: if isValidId(userId) && isValidId(routeId) && isOwner(userId) && existing().ownerId == request.auth.uid;
+      allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+      allow create: if isOwner(userId)
+        && isValidId(userId)
+        && isValidId(routeId)
+        && isValidLiveRouteStatus(incoming(), userId)
+        && incoming().isPublic == false
+        && incoming().keys().hasAll(['ownerId', 'isPublic', 'routeId', 'status', 'delayMinutes', 'cancelledDeparture', 'reason', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['ownerId', 'isPublic', 'routeId', 'status', 'delayMinutes', 'cancelledDeparture', 'reason', 'createdAt', 'updatedAt'])
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwner(userId)
+        && isValidId(userId)
+        && isValidId(routeId)
+        && isValidLiveRouteStatus(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().isPublic == false
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'delayMinutes', 'cancelledDeparture', 'reason', 'updatedAt']);
+      allow delete: if isOwner(userId) && isValidId(userId) && isValidId(routeId);
+    }
+
+    match /users/{userId}/alerts/{alertId} {
+      allow get: if isValidId(userId) && isValidId(alertId) && isOwner(userId) && existing().ownerId == request.auth.uid;
+      allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+      allow create: if isOwner(userId)
+        && isValidId(userId)
+        && isValidId(alertId)
+        && isValidServiceAlert(incoming(), userId)
+        && incoming().isPublic == false
+        && incoming().keys().hasAll(['ownerId', 'isPublic', 'routeId', 'severity', 'title', 'message', 'effectiveDate', 'active', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['ownerId', 'isPublic', 'routeId', 'severity', 'title', 'message', 'effectiveDate', 'active', 'createdAt', 'updatedAt'])
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwner(userId)
+        && isValidId(userId)
+        && isValidId(alertId)
+        && isValidServiceAlert(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().isPublic == false
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['severity', 'title', 'message', 'effectiveDate', 'active', 'updatedAt']);
+      allow delete: if isOwner(userId) && isValidId(userId) && isValidId(alertId);
+    }
+  }
+}

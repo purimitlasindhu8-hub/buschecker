@@ -1,0 +1,495 @@
+{
+  "entities": {
+    "BusRoute": {
+      "title": "Bus Route",
+      "description": "A hand-entered or official transit bus route with stops, travel offsets, operating days, and scheduled departure times.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the creator or owner."
+        },
+        "isPublic": {
+          "type": "boolean",
+          "description": "Whether this route is part of the public transit timetable."
+        },
+        "code": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16,
+          "description": "Short route number or identifier (e.g. 101, 204, 205)."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80,
+          "description": "Human-readable route name (e.g. Riverside Line)."
+        },
+        "color": {
+          "type": "string",
+          "maxLength": 7,
+          "pattern": "^#[0-9A-Fa-f]{6}$",
+          "description": "Hex color used for schematic route line display."
+        },
+        "isBackup": {
+          "type": "boolean",
+          "description": "Marks a relief or backup route suggested when primary lines are suspended or cancelled."
+        },
+        "direction": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "Terminal direction description."
+        },
+        "operatingDays": {
+          "type": "array",
+          "description": "Days of week (0=Sunday through 6=Saturday) when the route operates regularly."
+        },
+        "stops": {
+          "type": "array",
+          "description": "Ordered list of stops with minutes offset from origin departure (max 20)."
+        },
+        "departures": {
+          "type": "array",
+          "description": "Origin departure times in HH:MM 24-hour format (max 40)."
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 240,
+          "description": "Optional route notes for commuters."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when last updated."
+        }
+      },
+      "required": [
+        "ownerId",
+        "isPublic",
+        "code",
+        "name",
+        "color",
+        "isBackup",
+        "direction",
+        "operatingDays",
+        "stops",
+        "departures",
+        "notes",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "HolidayException": {
+      "title": "Holiday Exception",
+      "description": "Date-specific service modification automatically applied by the connection checker.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "isPublic": {
+          "type": "boolean"
+        },
+        "date": {
+          "type": "string",
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "description": "ISO calendar date (YYYY-MM-DD)."
+        },
+        "holidayName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "routeId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "exceptionType": {
+          "type": "string",
+          "enum": ["suspended", "delayed", "reduced", "special_only"]
+        },
+        "delayMinutes": {
+          "type": "number",
+          "description": "Added delay in minutes for delayed or reduced holiday service."
+        },
+        "reason": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "backupRouteId": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Optional recommended backup route ID or empty string."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "isPublic",
+        "date",
+        "holidayName",
+        "routeId",
+        "exceptionType",
+        "delayMinutes",
+        "reason",
+        "backupRouteId",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "LiveRouteStatus": {
+      "title": "Live Route Status",
+      "description": "Current operational status, delay, or cancellation state for a route.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "isPublic": {
+          "type": "boolean"
+        },
+        "routeId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["on_time", "delayed", "cancelled"]
+        },
+        "delayMinutes": {
+          "type": "number"
+        },
+        "cancelledDeparture": {
+          "type": "string",
+          "maxLength": 5,
+          "description": "Optional single cancelled departure HH:MM or empty string for full-route cancellation."
+        },
+        "reason": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "isPublic",
+        "routeId",
+        "status",
+        "delayMinutes",
+        "cancelledDeparture",
+        "reason",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ServiceAlert": {
+      "title": "Service Alert",
+      "description": "Passenger notification describing a delayed bus, cancellation, or holiday schedule advisory.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "isPublic": {
+          "type": "boolean"
+        },
+        "routeId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "severity": {
+          "type": "string",
+          "enum": ["info", "warning", "critical"]
+        },
+        "title": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "message": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 320
+        },
+        "effectiveDate": {
+          "type": "string",
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "isPublic",
+        "routeId",
+        "severity",
+        "title",
+        "message",
+        "effectiveDate",
+        "active",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SavedTrip": {
+      "title": "Saved Trip",
+      "description": "A commuter's saved daily origin-to-destination journey with delay alert preference.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "label": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "origin": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "destination": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "preferredTime": {
+          "type": "string",
+          "maxLength": 5,
+          "pattern": "^\\d{2}:\\d{2}$"
+        },
+        "notifyOnDelay": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "userId",
+        "label",
+        "origin",
+        "destination",
+        "preferredTime",
+        "notifyOnDelay",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Booking": {
+      "title": "Bus Ticket Booking",
+      "description": "A confirmed or cancelled bus ticket booking for a single or two-bus journey owned by the user.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "pnr": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 24
+        },
+        "passengerName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "origin": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "destination": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "travelDate": {
+          "type": "string",
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "departureTime": {
+          "type": "string",
+          "maxLength": 5,
+          "pattern": "^\\d{2}:\\d{2}$"
+        },
+        "busNames": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 160
+        },
+        "seats": {
+          "type": "array",
+          "description": "Selected seat numbers (max 6)."
+        },
+        "totalFareInr": {
+          "type": "number"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["confirmed", "cancelled"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "userId",
+        "pnr",
+        "passengerName",
+        "origin",
+        "destination",
+        "travelDate",
+        "departureTime",
+        "busNames",
+        "seats",
+        "totalFareInr",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserProfile": {
+      "title": "User Profile",
+      "description": "Private user preferences and contact details strictly scoped to the owner.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "notificationsEnabled": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "userId",
+        "email",
+        "displayName",
+        "notificationsEnabled",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/routes/{routeId}": {
+      "schema": { "$ref": "BusRoute" },
+      "description": "Publicly readable official bus routes; writable only by verified admins."
+    },
+    "/holidayExceptions/{exceptionId}": {
+      "schema": { "$ref": "HolidayException" },
+      "description": "Publicly readable official holiday schedule exceptions; writable only by verified admins."
+    },
+    "/liveStatuses/{routeId}": {
+      "schema": { "$ref": "LiveRouteStatus" },
+      "description": "Publicly readable live bus operational status; writable only by verified admins."
+    },
+    "/serviceAlerts/{alertId}": {
+      "schema": { "$ref": "ServiceAlert" },
+      "description": "Publicly readable passenger service alerts; writable only by verified admins."
+    },
+    "/users/{userId}/profile/{docId}": {
+      "schema": { "$ref": "UserProfile" },
+      "description": "Private user profile and PII isolated per user."
+    },
+    "/users/{userId}/savedTrips/{tripId}": {
+      "schema": { "$ref": "SavedTrip" },
+      "description": "Private saved daily commutes owned by the user."
+    },
+    "/users/{userId}/bookings/{bookingId}": {
+      "schema": { "$ref": "Booking" },
+      "description": "Private bus ticket bookings owned by the user."
+    },
+    "/users/{userId}/routes/{routeId}": {
+      "schema": { "$ref": "BusRoute" },
+      "description": "User-managed custom or hand-entered bus routes owned by the user."
+    },
+    "/users/{userId}/holidays/{exceptionId}": {
+      "schema": { "$ref": "HolidayException" },
+      "description": "User-managed holiday schedule exceptions owned by the user."
+    },
+    "/users/{userId}/liveStatuses/{routeId}": {
+      "schema": { "$ref": "LiveRouteStatus" },
+      "description": "User-managed live route status overrides owned by the user."
+    },
+    "/users/{userId}/alerts/{alertId}": {
+      "schema": { "$ref": "ServiceAlert" },
+      "description": "User-managed delay and disruption alerts owned by the user."
+    }
+  }
+}

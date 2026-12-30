@@ -1,0 +1,8 @@
+{
+  "name": "Remix BusChecker",
+  "description": "Tirupati \u0026 Tirumala bus timetable, connection checker, live tracking, holiday exceptions, and ticket booking app.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
